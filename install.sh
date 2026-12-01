@@ -62,7 +62,7 @@ fi
 
 # 更新并安装基础软件
 apt update && apt install -y curl wget git gpg debian-keyring debian-archive-keyring apt-transport-https
-apt upgrade -y && apt autoremove -y
+apt autoremove -y
 
 # 添加 Caddy 存储库并安装
 echo "添加 Caddy 存储库"
@@ -72,9 +72,11 @@ curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' | tee /
 #安装caddy
 apt update
 apt install -y caddy
+apt-mark hold caddy
 
 #替换xcaddy
 systemctl stop caddy
+cd /root
 echo "正在获取 Caddy forwardproxy 最新版本..."
 LATEST_VERSION=$(curl -sI "https://github.com/klzgrad/forwardproxy/releases/latest" 2>/dev/null | grep -i "location:" | sed 's|.*/tag/||' | tr -d '\r\n')
 if [ -z "$LATEST_VERSION" ]; then
@@ -91,16 +93,14 @@ chmod +x /usr/bin/caddy
 # 修改Caddyfile
 cat <<EOF > /etc/caddy/Caddyfile
 :443, $DOMAIN {
-tls $EMAIL
-    handle {
+    tls $EMAIL
+    route {
         forward_proxy {
             basic_auth $AUTH_USER $AUTH_PASS
             hide_ip
             hide_via
             probe_resistance
         }
-    }
-    handle {
         reverse_proxy https://www.coze.com {
             header_up Host {upstream_hostport}
             header_up X-Forwarded-Host {host}
@@ -149,7 +149,7 @@ echo "ShortID: $RANDOM_SHORTID"
 cat << EOF > /usr/local/etc/xray/config.json
 {
   "log": {
-    "access": "/var/log/xray/access.log",
+    "access": "none",
     "error": "/var/log/xray/error.log",
     "loglevel": "warning"
   },
@@ -169,25 +169,13 @@ cat << EOF > /usr/local/etc/xray/config.json
     "domainStrategy": "IPIfNonMatch",
     "rules": [
       {
-        "inboundTag": [
-          "dokodemo-in"
-        ],
-        "domain": [
-          "$DOMAIN"
-        ],
-        "outboundTag": "direct"
-      },
-      {
-        "inboundTag": [
-          "dokodemo-in"
-        ],
-        "outboundTag": "block"
-      },    	
-      {
         "ip": [
           "geoip:private",
           "geoip:cn"
         ],
+        "outboundTag": "block"
+      },
+      {
         "domain": [
           "geosite:category-ads-all",
           "geosite:cn"
@@ -198,28 +186,14 @@ cat << EOF > /usr/local/etc/xray/config.json
   },
   "inbounds": [
     {
-      "tag": "dokodemo-in",
-      "port": 8080,
-      "protocol": "dokodemo-door",
-      "settings": {
-        "address": "127.0.0.1",
-        "port": $PORT,
-        "network": "tcp"
-      }
-    },  
-    {
-	"sniffing": {
-        "enabled": true,
-        "destOverride": [
-          "http",
-          "tls",
-          "quic"
-        ],
-        "routeOnly": true
-      },
-	  "listen": "0.0.0.0",
+      "listen": "0.0.0.0",
       "port": $PORT,
       "protocol": "vless",
+      "sniffing": {
+        "enabled": true,
+        "destOverride": ["http", "tls", "quic"],
+        "routeOnly": true
+      },
       "settings": {
         "clients": [
           {
@@ -230,7 +204,8 @@ cat << EOF > /usr/local/etc/xray/config.json
         "decryption": "none",
         "fallbacks": [
           {
-            "dest": 6666
+            "dest": 6666,
+            "xver": 1
           }
         ]
       },
@@ -251,6 +226,7 @@ cat << EOF > /usr/local/etc/xray/config.json
       }
     },
     {
+      "listen": "127.0.0.1",
       "port": 6666,
       "protocol": "trojan",
       "settings": {
@@ -300,12 +276,14 @@ echo "=========================================="
 # 输出VLESS连接信息
 VLESS_LINK="vless://$RANDOM_UUID@$SERVER_IP:$PORT?encryption=none&flow=xtls-rprx-vision&security=reality&sni=$DOMAIN&fp=chrome&pbk=$PUBLIC_KEY&sid=$RANDOM_SHORTID&type=tcp&headerType=none#xray-reality"
 echo "$VLESS_LINK" > /root/vless_config.json
+chmod 600 /root/vless_config.json
 echo "VLESS 配置已保存至 /root/vless_config.json"
 echo "VLESS 链接: $VLESS_LINK"
 echo
 
 # 输出Naive配置
 echo "{\"listen\": \"socks://127.0.0.1:1080\",\"proxy\": \"https://$AUTH_USER:$AUTH_PASS@$DOMAIN\"}" > /root/naive.json
+chmod 600 /root/naive.json
 echo "Naiveproxy 配置已保存至 /root/naive.json"
 echo "Naiveproxy 配置: {\"listen\": \"socks://127.0.0.1:1080\",\"proxy\": \"https://$AUTH_USER:$AUTH_PASS@$DOMAIN\"}"
 echo
